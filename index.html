@@ -375,7 +375,8 @@
         }
 
         // ===== SIGNUP =====
-        function handleSignup() {
+        async function handleSignup() {
+            if (document.getElementById('signUpBtn').disabled) return;
             const fn  = document.getElementById('firstNameInput').value.trim();
             const ln  = document.getElementById('lastNameInput').value.trim();
             const em  = document.getElementById('signupEmail').value.trim();
@@ -404,24 +405,34 @@
             if (!tc) { showToast('Please accept the Terms of Service to continue.', 'error'); ok = false; }
             if (!ok) return;
 
-            setLoading('signUpBtn', 'signupLoader', 'signupBtnText', true);
+            const runner = globalThis.google?.script?.run;
+            if (!runner) {
+                showToast('Registration is unavailable on this page. No request was sent.', 'error');
+                return;
+            }
 
-            fetch(SCRIPT_URL, {
-                method: 'POST', mode: 'no-cors', cache: 'no-cache',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ action: 'signup', firstName: fn, lastName: ln, email: em, phone: ph, password: pw })
-            })
-            .then(() => {
-                setLoading('signUpBtn', 'signupLoader', 'signupBtnText', false, 'Create Account');
-                showToast('✓ Registration submitted! Your admin will review and approve your account shortly.', 'success', 7000);
+            setLoading('signUpBtn', 'signupLoader', 'signupBtnText', true);
+            try {
+                const result = await new Promise((resolve, reject) => {
+                    runner.withSuccessHandler(resolve).withFailureHandler(reject)
+                        .registerSavingsMember({
+                            firstName: fn, lastName: ln, email: em, phone: ph,
+                            password: pw, acceptedTerms: tc
+                        });
+                });
+                if (result?.ok !== true || result.status !== 'pending_approval') {
+                    showToast('Registration was not confirmed. Contact the admin if the problem continues.', 'error');
+                    return;
+                }
+                showToast('✓ Registration submitted for admin approval.', 'success', 7000);
                 ['firstNameInput','lastNameInput','signupEmail','phoneInput','signupPass','confirmPass'].forEach(id => document.getElementById(id).value = '');
                 document.getElementById('termsCheck').checked = false;
                 setTimeout(() => switchTab('login'), 3500);
-            })
-            .catch(() => {
+            } catch {
+                showToast('Could not confirm registration. Check with the admin before submitting again.', 'error');
+            } finally {
                 setLoading('signUpBtn', 'signupLoader', 'signupBtnText', false, 'Create Account');
-                showToast('Connection error. Please try again.', 'error');
-            });
+            }
         }
 
         document.addEventListener('keydown', e => {
